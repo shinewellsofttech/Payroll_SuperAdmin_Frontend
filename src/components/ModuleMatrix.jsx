@@ -1,18 +1,37 @@
 import React from 'react';
 import { useTenants } from '../context/TenantContext';
 import { CORE_MODULES, LOGIN_PERMISSIONS } from '../data/initialData';
-import { CheckCircle2, XCircle, Building2, Briefcase } from 'lucide-react';
+import { CheckCircle2, XCircle, Building2, Briefcase, RefreshCw } from 'lucide-react';
 
 export const ModuleMatrix = () => {
-  const { clients, toggleModule, toggleLoginPermission } = useTenants();
+  const { clients, toggleModule, toggleLoginPermission, fetchClients, isLoading, apiOnline } = useTenants();
 
   return (
     <div className="space-y-4">
-      <div>
-        <h2 className="text-xl font-bold text-slate-900 tracking-tight">Module & Login Access Matrix</h2>
-        <p className="text-xs text-slate-500">
-          Click any checkbox to instantly turn modules or login access ON/OFF for that client.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div>
+          <h2 className="text-xl font-bold text-slate-900 tracking-tight">Module & Login Access Matrix</h2>
+          <p className="text-xs text-slate-500">
+            Click any checkbox to instantly turn modules or login access ON/OFF for that client.
+          </p>
+        </div>
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-semibold border ${
+            apiOnline ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200'
+          }`}>
+            <span className={`h-2 w-2 rounded-full ${apiOnline ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}`} />
+            <span>{apiOnline ? 'Live DB Synced' : 'Local Mode'}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => fetchClients()}
+            disabled={isLoading}
+            title="Refresh Matrix"
+            className="p-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition-colors disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin text-blue-600' : ''}`} />
+          </button>
+        </div>
       </div>
 
       <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
@@ -40,7 +59,20 @@ export const ModuleMatrix = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {clients.map((client) => {
+              {isLoading ? (
+                <tr>
+                  <td colSpan={8} className="py-12 text-center text-slate-500">
+                    Loading modules matrix from database...
+                  </td>
+                </tr>
+              ) : clients.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-12 text-center text-slate-400">
+                    No clients available to configure module permissions.
+                  </td>
+                </tr>
+              ) : (
+                clients.map((client) => {
                 const isConsultant = client.clientType === 'Consultant';
 
                 return (
@@ -118,7 +150,8 @@ export const ModuleMatrix = () => {
                     </td>
                   </tr>
                 );
-              })}
+              })
+            )}
             </tbody>
           </table>
         </div>

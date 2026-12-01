@@ -13,23 +13,37 @@ import {
   IndianRupee,
   CheckCircle2,
   XCircle,
-  AlertCircle
+  AlertCircle,
+  RefreshCw,
+  Loader2,
+  Server,
+  Key,
+  Copy,
+  Check
 } from 'lucide-react';
 
 export const ClientList = ({ onEditClient }) => {
-  const { clients, getDaysLeft, deleteClient, renewClient, stats } = useTenants();
+  const { clients, getDaysLeft, deleteClient, renewClient, createClientDatabase, stats, fetchClients, isLoading, apiOnline, apiError } = useTenants();
 
   const [search, setSearch] = useState('');
   const [filterType, setFilterType] = useState('ALL');
+  const [copiedId, setCopiedId] = useState(null);
+
+  const handleCopyCredentials = (client) => {
+    const text = `Payroll Portal Login:\nDomain URL: https://${client.domain}\nUsername: ${client.adminUserName}\nPassword: ${client.adminPassword || 'Admin@123'}`;
+    navigator.clipboard.writeText(text);
+    setCopiedId(client.id);
+    setTimeout(() => setCopiedId(null), 2000);
+  };
 
   const filteredClients = clients.filter(c => {
     const q = search.toLowerCase();
     const matchSearch = !q ||
-      c.name.toLowerCase().includes(q) ||
-      c.pan.toLowerCase().includes(q) ||
-      c.domain.toLowerCase().includes(q) ||
-      c.dbName.toLowerCase().includes(q) ||
-      c.city.toLowerCase().includes(q);
+      (c.name && c.name.toLowerCase().includes(q)) ||
+      (c.pan && c.pan.toLowerCase().includes(q)) ||
+      (c.domain && c.domain.toLowerCase().includes(q)) ||
+      (c.dbName && c.dbName.toLowerCase().includes(q)) ||
+      (c.city && c.city.toLowerCase().includes(q));
 
     const matchType = filterType === 'ALL' || c.clientType === filterType;
     return matchSearch && matchType;
@@ -86,6 +100,28 @@ export const ClientList = ({ onEditClient }) => {
         </div>
 
         <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
+          {/* Live DB Indicator */}
+          <div className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-semibold border ${
+            apiOnline
+              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+              : 'bg-amber-50 text-amber-700 border-amber-200'
+          }`}>
+            <span className={`h-2 w-2 rounded-full ${apiOnline ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}`} />
+            <span>{apiOnline ? 'PayrollSuperAdminDB (Live)' : 'Offline Cache'}</span>
+          </div>
+
+          {/* Refresh Live Clients Button */}
+          <button
+            type="button"
+            onClick={() => fetchClients(search, filterType)}
+            disabled={isLoading}
+            title="Refresh clients from Super Admin API"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 transition-colors disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin text-blue-600' : 'text-slate-500'}`} />
+            <span className="hidden md:inline">Sync</span>
+          </button>
+
           <select
             value={filterType}
             onChange={(e) => setFilterType(e.target.value)}
@@ -117,10 +153,20 @@ export const ClientList = ({ onEditClient }) => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredClients.length === 0 ? (
+              {isLoading ? (
                 <tr>
-                  <td colSpan={10} className="py-10 text-center text-slate-400">
-                    No clients found. Click "+ Add Client" to create one.
+                  <td colSpan={10} className="py-12 text-center text-slate-500">
+                    <div className="flex flex-col items-center justify-center gap-2">
+                      <Loader2 className="h-6 w-6 animate-spin text-blue-600" />
+                      <span className="text-xs font-semibold">Loading tenants from database...</span>
+                    </div>
+                  </td>
+                </tr>
+              ) : filteredClients.length === 0 ? (
+                <tr>
+                  <td colSpan={10} className="py-12 text-center text-slate-400">
+                    <div className="text-sm font-medium">No clients found.</div>
+                    <div className="text-xs text-slate-400 mt-1">Click "+ Add Client" to create your first client tenant in the database.</div>
                   </td>
                 </tr>
               ) : (
@@ -161,16 +207,40 @@ export const ClientList = ({ onEditClient }) => {
                         </div>
                       </td>
 
-                      {/* Domain & DB */}
+                      {/* Domain & DB & Login */}
                       <td className="py-3.5 px-4">
                         <div className="flex items-center gap-1 font-mono text-[11px] text-blue-700">
                           <Globe className="h-3 w-3 text-blue-500 shrink-0" />
-                          <span className="truncate max-w-[140px]">{client.domain}</span>
+                          <span className="truncate max-w-[140px] font-semibold">{client.domain}</span>
                         </div>
                         <div className="flex items-center gap-1 font-mono text-[11px] text-slate-500 mt-0.5">
                           <Database className="h-3 w-3 text-slate-400 shrink-0" />
-                          <span className="truncate max-w-[140px] font-semibold text-slate-700">{client.dbName}</span>
+                          <span className="truncate max-w-[140px]">{client.dbName}</span>
                         </div>
+                        {client.adminUserName && (
+                          <div className="flex items-center gap-1 font-mono text-[10px] text-slate-700 mt-1 bg-amber-50/80 px-1.5 py-0.5 rounded border border-amber-200/70 w-fit">
+                            <Key className="h-2.5 w-2.5 text-amber-600 shrink-0" />
+                            <span className="font-semibold truncate max-w-[110px]">{client.adminUserName}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyCredentials(client)}
+                              title="Copy portal login credentials"
+                              className="ml-1 text-blue-600 hover:text-blue-800 font-sans font-bold text-[9px] uppercase tracking-wider shrink-0 flex items-center gap-0.5"
+                            >
+                              {copiedId === client.id ? (
+                                <>
+                                  <Check className="h-2.5 w-2.5 text-emerald-600" />
+                                  <span className="text-emerald-700">Copied</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="h-2.5 w-2.5" />
+                                  <span>Copy</span>
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        )}
                       </td>
 
                       {/* PAN */}
@@ -255,6 +325,22 @@ export const ClientList = ({ onEditClient }) => {
                       <td className="py-3.5 px-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">
                           <button
+                            onClick={async () => {
+                              if (confirm(`Create SQL Server database "${client.dbName}" for "${client.name}"?`)) {
+                                try {
+                                  const res = await createClientDatabase(client.id);
+                                  alert(res?.message || `Database operation completed for "${client.dbName}".`);
+                                } catch (e) {
+                                  // Handled in context
+                                }
+                              }
+                            }}
+                            title="Create Database on SQL Server"
+                            className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-blue-50 hover:text-blue-700 hover:border-blue-300"
+                          >
+                            <Database className="h-3.5 w-3.5" />
+                          </button>
+                          <button
                             onClick={() => onEditClient(client)}
                             title="Edit Client"
                             className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900"
@@ -273,12 +359,17 @@ export const ClientList = ({ onEditClient }) => {
                             <CalendarPlus className="h-3.5 w-3.5" />
                           </button>
                           <button
-                            onClick={() => {
-                              if (confirm(`Delete ${client.name}?`)) {
-                                deleteClient(client.id);
+                            onClick={async () => {
+                              if (confirm(`Are you sure you want to deactivate "${client.name}"?`)) {
+                                try {
+                                  const res = await deleteClient(client.id);
+                                  alert(res?.message || `"${client.name}" deactivated successfully.`);
+                                } catch (e) {
+                                  // Handled in context
+                                }
                               }
                             }}
-                            title="Delete"
+                            title="Deactivate Client"
                             className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-400 hover:bg-red-50 hover:text-red-600 hover:border-red-200"
                           >
                             <Trash2 className="h-3.5 w-3.5" />

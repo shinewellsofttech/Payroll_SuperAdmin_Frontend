@@ -1,10 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { useTenants } from '../context/TenantContext';
 import { CORE_MODULES, AMC_CYCLES } from '../data/initialData';
-import { X, Building2, Briefcase, IndianRupee } from 'lucide-react';
+import { X, Building2, Briefcase, IndianRupee, Key, Lock, Eye, EyeOff, RefreshCw } from 'lucide-react';
 
 export const ClientModal = ({ isOpen, onClose, editingClient }) => {
   const { addClient, updateClient } = useTenants();
+  const [isSaving, setIsSaving] = useState(false);
+  const [showAdminPassword, setShowAdminPassword] = useState(false);
 
   const emptyForm = {
     name: '',
@@ -16,6 +18,8 @@ export const ClientModal = ({ isOpen, onClose, editingClient }) => {
     city: 'Jaipur',
     domain: '',
     dbName: '',
+    adminUserName: '',
+    adminPassword: '',
     startDate: new Date().toISOString().split('T')[0],
     expiryDate: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
     allowedFirms: 1,
@@ -51,14 +55,16 @@ export const ClientModal = ({ isOpen, onClose, editingClient }) => {
 
   if (!isOpen) return null;
 
-  // Auto-fill domain & dbName on name change if new
+  // Auto-fill domain & dbName & admin credentials on name change if new
   const handleNameChange = (name) => {
     const clean = name.toLowerCase().replace(/[^a-z0-9]/g, '');
     setForm(prev => ({
       ...prev,
       name,
       domain: prev.domain ? prev.domain : (clean ? `${clean}.payrollcloud.in` : ''),
-      dbName: prev.dbName ? prev.dbName : (clean ? `Payroll_${clean.toUpperCase()}_DB` : '')
+      dbName: prev.dbName ? prev.dbName : (clean ? `Payroll_${clean.toUpperCase()}_DB` : ''),
+      adminUserName: prev.adminUserName ? prev.adminUserName : (clean ? `admin@${clean}.com` : ''),
+      adminPassword: prev.adminPassword ? prev.adminPassword : 'Admin@123'
     }));
   };
 
@@ -72,19 +78,34 @@ export const ClientModal = ({ isOpen, onClose, editingClient }) => {
     }));
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!form.name.trim()) return alert("Client Name is required.");
-    if (!form.pan.trim()) return alert("PAN Number is required.");
-    if (!form.domain.trim()) return alert("Client Domain is required.");
-    if (!form.dbName.trim()) return alert("Database Name is required.");
+    if (!form.name.trim()) return alert("Client / Company Name is required.");
+    if (!form.dbName.trim()) return alert("Tenant Database Name is required.");
 
-    if (editingClient) {
-      updateClient(editingClient.id, form);
-    } else {
-      addClient(form);
+    // Auto-generate domain if left empty
+    const clean = form.name.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const submissionForm = {
+      ...form,
+      domain: form.domain.trim() || `${clean || 'client'}.payrollcloud.in`,
+      startDate: form.startDate || new Date().toISOString().split('T')[0],
+      expiryDate: form.expiryDate || new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+    };
+
+    setIsSaving(true);
+    try {
+      if (editingClient) {
+        await updateClient(editingClient.id, submissionForm);
+      } else {
+        await addClient(submissionForm);
+      }
+      onClose();
+    } catch (err) {
+      console.error(err);
+      alert("Error saving client: " + (err.message || err));
+    } finally {
+      setIsSaving(false);
     }
-    onClose();
   };
 
   const isConsultant = form.clientType === 'Consultant';
@@ -157,7 +178,9 @@ export const ClientModal = ({ isOpen, onClose, editingClient }) => {
             
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Client / Company Name *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Client / Company Name <span className="text-red-500 font-bold">*</span>
+                </label>
                 <input
                   type="text"
                   required
@@ -169,10 +192,11 @@ export const ClientModal = ({ isOpen, onClose, editingClient }) => {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">PAN Number *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  PAN Number <span className="text-slate-400 font-normal">(Optional)</span>
+                </label>
                 <input
                   type="text"
-                  required
                   maxLength={10}
                   value={form.pan}
                   onChange={(e) => setForm({ ...form, pan: e.target.value.toUpperCase() })}
@@ -235,20 +259,23 @@ export const ClientModal = ({ isOpen, onClose, editingClient }) => {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Client Domain / Subdomain *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Client Domain / Subdomain <span className="text-slate-400 font-normal">(Optional)</span>
+                </label>
                 <input
                   type="text"
-                  required
                   value={form.domain}
                   onChange={(e) => setForm({ ...form, domain: e.target.value.toLowerCase() })}
                   placeholder="lotusdairy.payrollcloud.in"
                   className="w-full font-mono rounded-lg border border-slate-300 px-3 py-2 text-xs focus:outline-none focus:ring-1 focus:ring-blue-500"
                 />
-                <p className="text-[11px] text-slate-400 mt-0.5">Har client ka alag web URL / domain</p>
+                <p className="text-[11px] text-slate-400 mt-0.5">Khali chhodne par Name se auto-generate hoga</p>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Tenant Database Name *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Tenant Database Name <span className="text-red-500 font-bold">*</span>
+                </label>
                 <input
                   type="text"
                   required
@@ -262,18 +289,80 @@ export const ClientModal = ({ isOpen, onClose, editingClient }) => {
             </div>
           </div>
 
+          {/* 3B. Client Admin Login Credentials */}
+          <div className="space-y-3 pt-3 pb-3 px-4 rounded-2xl bg-blue-50/60 border border-blue-200/70">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5">
+                <Key className="h-4 w-4 text-blue-600" />
+                <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+                  Client Admin Login Credentials
+                </h3>
+              </div>
+              <span className="text-[10px] text-blue-700 bg-blue-100 font-bold px-2 py-0.5 rounded-full border border-blue-200">
+                For Client Portal Sign In
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Admin Login ID / Username
+                </label>
+                <input
+                  type="text"
+                  value={form.adminUserName}
+                  onChange={(e) => setForm({ ...form, adminUserName: e.target.value })}
+                  placeholder="e.g. admin@firm.com or admin"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:outline-none focus:ring-1 focus:ring-blue-500 font-mono"
+                />
+                <p className="text-[11px] text-slate-500 mt-0.5">Client is ID se software me login karega</p>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Admin Password
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setForm({ ...form, adminPassword: `Admin@${Math.floor(1000 + Math.random() * 9000)}` })}
+                    className="text-[11px] text-blue-600 hover:text-blue-800 font-semibold flex items-center gap-1"
+                  >
+                    <RefreshCw className="h-3 w-3" /> Auto-Generate
+                  </button>
+                </div>
+                <div className="relative">
+                  <input
+                    type={showAdminPassword ? "text" : "password"}
+                    value={form.adminPassword}
+                    onChange={(e) => setForm({ ...form, adminPassword: e.target.value })}
+                    placeholder="Enter password (e.g. Admin@123)"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:outline-none focus:ring-1 focus:ring-blue-500 font-mono pr-8"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowAdminPassword(!showAdminPassword)}
+                    className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
+                  >
+                    {showAdminPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-500 mt-0.5">Initial password for client's Admin user</p>
+              </div>
+            </div>
+          </div>
+
           {/* 4. Dates & Firm Quota */}
           <div className="space-y-3 pt-2 border-t border-slate-100">
             <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-              Validity Dates & Firm Limit
+              Validity Dates & Firm Limit <span className="text-slate-400 font-normal lowercase">(optional)</span>
             </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Software Starting Date *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Software Starting Date</label>
                 <input
                   type="date"
-                  required
                   value={form.startDate}
                   onChange={(e) => setForm({ ...form, startDate: e.target.value })}
                   className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs focus:outline-none"
@@ -281,10 +370,9 @@ export const ClientModal = ({ isOpen, onClose, editingClient }) => {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">License Expiry Date *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">License Expiry Date</label>
                 <input
                   type="date"
-                  required
                   value={form.expiryDate}
                   onChange={(e) => setForm({ ...form, expiryDate: e.target.value })}
                   className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs focus:outline-none"
@@ -293,7 +381,7 @@ export const ClientModal = ({ isOpen, onClose, editingClient }) => {
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Kitni Firm Banane Ka Access Hai? *
+                  Kitni Firm Banane Ka Access Hai?
                 </label>
                 <input
                   type="number"
@@ -312,17 +400,17 @@ export const ClientModal = ({ isOpen, onClose, editingClient }) => {
             </div>
           </div>
 
-          {/* 5. USER REQUESTED: AMC Details (Amount & Frequency) */}
+          {/* 5. AMC Details (Amount & Frequency) */}
           <div className="space-y-3 pt-2 border-t border-slate-100 bg-blue-50/40 p-3.5 rounded-xl border border-blue-100">
             <div className="flex items-center gap-1.5 text-xs font-bold text-blue-900 uppercase tracking-wider">
               <IndianRupee className="h-3.5 w-3.5 text-blue-600" />
-              <span>AMC Charges & Billing Frequency</span>
+              <span>AMC Charges & Billing Frequency <span className="text-slate-400 font-normal lowercase">(optional)</span></span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  AMC Amount (₹ kitni hai) *
+                  AMC Amount (₹) <span className="text-slate-400 font-normal">(Optional)</span>
                 </label>
                 <div className="relative">
                   <span className="absolute left-3 top-2 text-xs font-bold text-slate-400">₹</span>
@@ -464,9 +552,10 @@ export const ClientModal = ({ isOpen, onClose, editingClient }) => {
             </button>
             <button
               type="submit"
-              className="rounded-xl bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 text-xs font-bold shadow-md shadow-blue-500/20"
+              disabled={isSaving}
+              className="rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white px-5 py-2 text-xs font-bold shadow-md shadow-blue-500/20"
             >
-              {editingClient ? 'Save Changes' : 'Save Client'}
+              {isSaving ? 'Saving...' : editingClient ? 'Save Changes' : 'Save Client'}
             </button>
           </div>
         </form>

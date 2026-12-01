@@ -1,9 +1,16 @@
 import React from 'react';
 import { useTenants } from '../context/TenantContext';
-import { Users, Layers, Plus, RotateCcw, Shield, LogOut, User } from 'lucide-react';
+import { Users, Layers, Plus, Shield, LogOut } from 'lucide-react';
 
 export const Navbar = ({ onOpenAddModal }) => {
-  const { activeTab, setActiveTab, resetToDefault, stats, currentUser, logout } = useTenants();
+  const { activeTab, setActiveTab, stats, currentUser, logout, apiOnline } = useTenants();
+
+  const getInitials = (name) => {
+    if (!name) return 'SA';
+    const parts = name.trim().split(/\s+/);
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+  };
 
   return (
     <header className="sticky top-0 z-20 border-b border-slate-200 bg-white px-6 py-3.5 shadow-sm">
@@ -21,7 +28,7 @@ export const Navbar = ({ onOpenAddModal }) => {
             </div>
           </div>
 
-          {/* Simple Tab Switcher (Only 2 Tabs!) */}
+          {/* Simple Tab Switcher */}
           <nav className="flex items-center gap-1 rounded-xl bg-slate-100 p-1 border border-slate-200">
             <button
               onClick={() => setActiveTab('clients')}
@@ -51,20 +58,6 @@ export const Navbar = ({ onOpenAddModal }) => {
 
         {/* Right: Actions & User Logout */}
         <div className="flex items-center gap-3 self-end sm:self-auto">
-          {/* Reset Demo */}
-          <button
-            onClick={() => {
-              if (confirm("Reset demo data to initial sample clients?")) {
-                resetToDefault();
-              }
-            }}
-            title="Reset to default sample data"
-            className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 transition-colors"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Reset Demo</span>
-          </button>
-
           {/* + Add Client Button */}
           <button
             onClick={onOpenAddModal}
@@ -76,12 +69,17 @@ export const Navbar = ({ onOpenAddModal }) => {
 
           {/* User Profile & Logout */}
           <div className="flex items-center gap-2 pl-2 border-l border-slate-200">
-            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-900 text-xs font-bold text-white">
-              SA
+            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-900 text-xs font-bold text-white tracking-wider">
+              {getInitials(currentUser?.name)}
             </div>
             <div className="hidden md:block text-left text-xs">
-              <div className="font-bold text-slate-800 leading-tight">Super Admin</div>
-              <div className="text-[10px] text-emerald-600 font-semibold">Online</div>
+              <div className="font-bold text-slate-800 leading-tight truncate max-w-[140px]">{currentUser?.name || 'Super Admin'}</div>
+              <div className="flex items-center gap-1 text-[10px]">
+                <span className={`h-1.5 w-1.5 rounded-full ${apiOnline ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+                <span className={apiOnline ? 'text-emerald-600 font-semibold' : 'text-slate-400 font-medium'}>
+                  {apiOnline ? 'Payroll DB Live' : 'Offline'}
+                </span>
+              </div>
             </div>
             
             <button

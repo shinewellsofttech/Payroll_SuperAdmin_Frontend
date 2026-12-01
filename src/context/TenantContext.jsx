@@ -1,7 +1,7 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { INITIAL_CLIENTS } from '../data/initialData';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { superAdminApi, getStoredApiBase, setApiBase } from '../services/api';
 
-const STORAGE_KEY_CLIENTS = 'PAYROLL_SUPER_ADMIN_CLIENTS_V2';
+const STORAGE_KEY_CLIENTS = 'PAYROLL_SUPER_ADMIN_CLIENTS_LIVE_V1';
 const STORAGE_KEY_AUTH = 'PAYROLL_SUPER_ADMIN_AUTH';
 
 const TenantContext = createContext(null);
@@ -15,38 +15,114 @@ export const TenantProvider = ({ children }) => {
     } catch (e) {
       console.error("Auth read error", e);
     }
-    return null; // default logged out or null
+    return null;
   });
 
   const [authError, setAuthError] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+  const [apiOnline, setApiOnline] = useState(false);
+  const [apiError, setApiError] = useState('');
+  const [serverStats, setServerStats] = useState({});
+  const [activeTab, setActiveTab] = useState('clients'); // 'clients' | 'modules'
 
-  // Login handler
-  const login = (username, password, remember = true) => {
+  // Client Data State - initialized from live cache or empty
+  const [clients, setClients] = useState(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY_CLIENTS);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        // Ensure no leftover mock IDs (c-1, c-2, etc.)
+        if (Array.isArray(parsed)) {
+          return parsed.filter(c => c && !String(c.id).startsWith('c-'));
+        }
+      }
+    } catch (e) {
+      console.error("Error reading localStorage", e);
+    }
+    return [];
+  });
+
+  // Save live clients to localStorage cache
+  useEffect(() => {
+    try {
+      if (clients && clients.length > 0) {
+        localStorage.setItem(STORAGE_KEY_CLIENTS, JSON.stringify(clients));
+      }
+    } catch (e) {
+      console.error("Error writing localStorage", e);
+    }
+  }, [clients]);
+
+  // Fetch clients from backend API
+  const fetchClients = useCallback(async (search = '', clientType = '') => {
+    setIsLoading(true);
+    setApiError('');
+    try {
+      const res = await superAdminApi.getClients(search, clientType);
+      if (res && Array.isArray(res.clients)) {
+        setClients(res.clients);
+        if (res.stats && Object.keys(res.stats).length > 0) {
+          setServerStats(res.stats);
+        }
+        setApiOnline(true);
+        setApiError('');
+        return res.clients;
+      }
+    } catch (err) {
+      console.warn("Live API connection status:", err.message);
+      setApiOnline(false);
+      setApiError(err.message || 'Failed to connect to SuperAdmin API');
+    } finally {
+      setIsLoading(false);
+    }
+    return null;
+  }, []);
+
+  // Fetch clients on auth
+  useEffect(() => {
+    if (currentUser) {
+      fetchClients();
+    }
+  }, [currentUser, fetchClients]);
+
+  // Login handler - calls live backend API
+  const login = async (username, password, remember = true) => {
     setAuthError('');
-    const u = username.trim().toLowerCase();
+    setIsLoading(true);
+
+    const u = username.trim();
     const p = password.trim();
 
-    // Valid demo credentials: (admin or admin@payrollcloud.in) with (admin or admin123 or superadmin)
-    if (
-      (u === 'admin' || u === 'admin@payrollcloud.in' || u === 'superadmin') &&
-      (p === 'admin' || p === 'admin123' || p === 'password')
-    ) {
-      const user = {
-        name: 'Super Administrator',
-        email: u.includes('@') ? u : 'admin@payrollcloud.in',
-        role: 'Master Admin',
-        loginTime: new Date().toLocaleTimeString(),
-      };
-      setCurrentUser(user);
+    try {
+      const res = await superAdminApi.login(u, p);
+      if (res && res.success) {
+        const user = {
+          name: res.data?.name || 'Super Administrator',
+          email: res.data?.username || u,
+          role: 'Master Admin',
+          loginTime: new Date().toLocaleTimeString(),
+        };
+        setCurrentUser(user);
 
-      if (remember) {
-        localStorage.setItem(STORAGE_KEY_AUTH, JSON.stringify(user));
+        if (remember) {
+          localStorage.setItem(STORAGE_KEY_AUTH, JSON.stringify(user));
+        } else {
+          sessionStorage.setItem(STORAGE_KEY_AUTH, JSON.stringify(user));
+        }
+
+        setApiOnline(true);
+        setIsLoading(false);
+        await fetchClients();
+        return true;
       } else {
-        sessionStorage.setItem(STORAGE_KEY_AUTH, JSON.stringify(user));
+        setAuthError(res?.message || 'Invalid username or password');
+        setIsLoading(false);
+        return false;
       }
-      return true;
-    } else {
-      setAuthError('Invalid credentials. Use admin@payrollcloud.in and admin123');
+    } catch (err) {
+      console.warn("Backend login failed:", err.message);
+      setAuthError(err.message || 'Unable to connect to authentication server');
+      setIsLoading(false);
       return false;
     }
   };
@@ -57,27 +133,6 @@ export const TenantProvider = ({ children }) => {
     localStorage.removeItem(STORAGE_KEY_AUTH);
     sessionStorage.removeItem(STORAGE_KEY_AUTH);
   };
-
-  // Client Data State
-  const [clients, setClients] = useState(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY_CLIENTS);
-      if (saved) return JSON.parse(saved);
-    } catch (e) {
-      console.error("Error reading localStorage", e);
-    }
-    return INITIAL_CLIENTS;
-  });
-
-  const [activeTab, setActiveTab] = useState('clients'); // 'clients' | 'modules'
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY_CLIENTS, JSON.stringify(clients));
-    } catch (e) {
-      console.error("Error writing localStorage", e);
-    }
-  }, [clients]);
 
   // Helper for days remaining
   const getDaysLeft = (expiryDateStr) => {
@@ -90,109 +145,197 @@ export const TenantProvider = ({ children }) => {
   };
 
   // Add Client
-  const addClient = (formData) => {
-    const newClient = {
-      ...formData,
-      id: `client-${Date.now()}`,
-      allowedFirms: formData.clientType === 'SingleFirm' ? 1 : Number(formData.allowedFirms || 5),
-      allowCustomerLogin: formData.clientType === 'Consultant' ? Boolean(formData.allowCustomerLogin) : false,
-      amcAmount: Number(formData.amcAmount || 0),
-      amcCycle: formData.amcCycle || 'Annual',
-    };
-    setClients(prev => [newClient, ...prev]);
+  const addClient = async (formData) => {
+    setIsLoading(true);
+    try {
+      const res = await superAdminApi.createClient(formData);
+      const list = await fetchClients();
+
+      // After client save, call CreateClientDatabase with client id
+      const targetId = res?.clientId || (list && list[0]?.id);
+      if (targetId) {
+        try {
+          await superAdminApi.createClientDatabase(targetId);
+        } catch (dbErr) {
+          console.warn("Database auto-creation note:", dbErr.message);
+        }
+      }
+
+      await fetchClients();
+      return { success: true, clientId: targetId };
+    } catch (err) {
+      console.error("Create client API error:", err);
+      alert("API Error: " + err.message);
+      throw err;
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  // Create Client Database explicitly using existing GetList_Master logic
+  const createClientDatabase = async (clientId) => {
+    setIsLoading(true);
+    try {
+      const res = await superAdminApi.createClientDatabase(clientId);
+      const row = res?.data?.dataList?.[0] || res?.dataList?.[0] || {};
+      const msg = row.Message || 'Database creation processed.';
+      await fetchClients();
+      return { success: row.Result === 1 || row.Result === -1, result: row.Result, message: msg };
+    } catch (err) {
+      console.error("Create client database error:", err);
+      alert("Failed to create client database: " + (err.message || err));
+      throw err;
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   // Update Client
-  const updateClient = (id, formData) => {
-    setClients(prev => prev.map(c => {
-      if (c.id === id) {
-        return {
-          ...c,
-          ...formData,
-          allowedFirms: formData.clientType === 'SingleFirm' ? 1 : Number(formData.allowedFirms || c.allowedFirms),
-          allowCustomerLogin: formData.clientType === 'Consultant' ? Boolean(formData.allowCustomerLogin) : false,
-          amcAmount: Number(formData.amcAmount || 0),
-          amcCycle: formData.amcCycle || c.amcCycle || 'Annual',
-        };
-      }
-      return c;
-    }));
+  const updateClient = async (id, formData) => {
+    setIsLoading(true);
+    try {
+      await superAdminApi.updateClient(id, formData);
+      await fetchClients();
+      return { success: true };
+    } catch (err) {
+      console.error("Update client API error:", err);
+      alert("API Error: " + err.message);
+      throw err;
+    } finally {
+      setIsLoading(false);
+    }
   };
 
-  // Delete Client
-  const deleteClient = (id) => {
-    setClients(prev => prev.filter(c => c.id !== id));
+  // Delete / Deactivate Client using GetList_Master (DeactivateClient)
+  const deleteClient = async (id) => {
+    setIsLoading(true);
+    try {
+      const res = await superAdminApi.deactivateClient(id);
+      const row = res?.data?.dataList?.[0] || res?.dataList?.[0] || {};
+      const msg = row.Msg || 'Client deactivated successfully.';
+      await fetchClients();
+      return { success: true, message: msg };
+    } catch (err) {
+      console.error("Deactivate client error:", err);
+      alert("Deactivate error: " + err.message);
+      throw err;
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   // Toggle Module
-  const toggleModule = (clientId, moduleKey) => {
+  const toggleModule = async (clientId, moduleKey) => {
+    const client = clients.find(c => c.id === clientId);
+    const nextVal = !client?.modules?.[moduleKey];
+
+    // Optimistic UI update
     setClients(prev => prev.map(c => {
       if (c.id === clientId) {
         return {
           ...c,
           modules: {
             ...c.modules,
-            [moduleKey]: !c.modules?.[moduleKey]
+            [moduleKey]: nextVal
           }
         };
       }
       return c;
     }));
+
+    try {
+      await superAdminApi.toggleModule(clientId, moduleKey, nextVal);
+    } catch (err) {
+      console.error("Toggle module error:", err);
+      // Revert on failure
+      setClients(prev => prev.map(c => {
+        if (c.id === clientId) {
+          return {
+            ...c,
+            modules: {
+              ...c.modules,
+              [moduleKey]: !nextVal
+            }
+          };
+        }
+        return c;
+      }));
+      alert("Failed to toggle module on server: " + err.message);
+    }
   };
 
   // Toggle Login Permission
-  const toggleLoginPermission = (clientId, permKey) => {
+  const toggleLoginPermission = async (clientId, permKey) => {
+    const client = clients.find(c => c.id === clientId);
+    const nextVal = !client?.[permKey];
+
+    // Optimistic UI update
     setClients(prev => prev.map(c => {
       if (c.id === clientId) {
         return {
           ...c,
-          [permKey]: !c[permKey]
+          [permKey]: nextVal
         };
       }
       return c;
     }));
+
+    try {
+      await superAdminApi.toggleLoginPermission(clientId, permKey, nextVal);
+    } catch (err) {
+      console.error("Toggle permission error:", err);
+      // Revert on failure
+      setClients(prev => prev.map(c => {
+        if (c.id === clientId) {
+          return {
+            ...c,
+            [permKey]: !nextVal
+          };
+        }
+        return c;
+      }));
+      alert("Failed to toggle permission on server: " + err.message);
+    }
   };
 
   // Renew Subscription
-  const renewClient = (clientId, months = 12) => {
-    setClients(prev => prev.map(c => {
-      if (c.id === clientId) {
-        const base = new Date(c.expiryDate && new Date(c.expiryDate) > new Date() ? c.expiryDate : new Date());
-        base.setMonth(base.getMonth() + Number(months));
-        return {
-          ...c,
-          expiryDate: base.toISOString().split('T')[0]
-        };
+  const renewClient = async (clientId, months = 12) => {
+    setIsLoading(true);
+    try {
+      const res = await superAdminApi.renewClient(clientId, months);
+      if (res && res.newExpiryDate) {
+        setClients(prev => prev.map(c => (c.id === clientId ? { ...c, expiryDate: res.newExpiryDate } : c)));
       }
-      return c;
-    }));
-  };
-
-  // Reset to default
-  const resetToDefault = () => {
-    setClients(INITIAL_CLIENTS);
-    localStorage.removeItem(STORAGE_KEY_CLIENTS);
+      await fetchClients();
+    } catch (err) {
+      console.error("Renew client error:", err);
+      alert("Failed to renew on server: " + err.message);
+      throw err;
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   // Calculate total AMC (annualized)
   const calculateTotalAmc = () => {
     return clients.reduce((acc, c) => {
       const amt = Number(c.amcAmount || 0);
-      if (c.amcCycle === 'Monthly') return acc + (amt * 12);
-      if (c.amcCycle === 'Quarterly') return acc + (amt * 4);
-      if (c.amcCycle === 'Half-Yearly') return acc + (amt * 2);
+      const cycle = (c.amcCycle || 'annual').toLowerCase();
+      if (cycle === 'monthly') return acc + (amt * 12);
+      if (cycle === 'quarterly') return acc + (amt * 4);
+      if (cycle === 'half-yearly') return acc + (amt * 2);
       return acc + amt; // Annual
     }, 0);
   };
 
-  // Stats
+  // Stats - combine server stats with reactive calculation
   const stats = {
-    total: clients.length,
-    active: clients.filter(c => getDaysLeft(c.expiryDate) >= 0).length,
+    total: serverStats.totalClients ?? clients.length,
+    active: serverStats.activeSubscriptions ?? clients.filter(c => getDaysLeft(c.expiryDate) >= 0).length,
     expired: clients.filter(c => getDaysLeft(c.expiryDate) < 0).length,
-    consultants: clients.filter(c => c.clientType === 'Consultant').length,
-    singleFirms: clients.filter(c => c.clientType === 'SingleFirm').length,
-    totalAmc: calculateTotalAmc(),
+    consultants: serverStats.consultants ?? clients.filter(c => c.clientType === 'Consultant').length,
+    singleFirms: serverStats.singleFirms ?? clients.filter(c => c.clientType === 'SingleFirm').length,
+    totalAmc: serverStats.totalAnnualAmc ?? calculateTotalAmc(),
   };
 
   return (
@@ -200,20 +343,26 @@ export const TenantProvider = ({ children }) => {
       currentUser,
       isAuthenticated: Boolean(currentUser),
       authError,
+      isLoading,
+      apiOnline,
+      apiError,
       login,
       logout,
       clients,
       activeTab,
       setActiveTab,
       getDaysLeft,
+      fetchClients,
       addClient,
       updateClient,
       deleteClient,
       toggleModule,
       toggleLoginPermission,
       renewClient,
-      resetToDefault,
-      stats
+      createClientDatabase,
+      stats,
+      getStoredApiBase,
+      setApiBase
     }}>
       {children}
     </TenantContext.Provider>
