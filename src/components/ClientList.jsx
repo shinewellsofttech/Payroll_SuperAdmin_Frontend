@@ -10,6 +10,8 @@ import {
   CalendarPlus,
   Globe,
   Database,
+  ServerOff,
+  PowerOff,
   IndianRupee,
   CheckCircle2,
   XCircle,
@@ -23,7 +25,7 @@ import {
 } from 'lucide-react';
 
 export const ClientList = ({ onEditClient }) => {
-  const { clients, getDaysLeft, deleteClient, renewClient, createClientDatabase, stats, fetchClients, isLoading, apiOnline, apiError } = useTenants();
+  const { clients, getDaysLeft, deactivateClient, deleteClient, renewClient, createClientDatabase, deleteClientDatabase, stats, fetchClients, isLoading, apiOnline, apiError } = useTenants();
 
   const [search, setSearch] = useState('');
   const [filterType, setFilterType] = useState('ALL');
@@ -341,6 +343,22 @@ export const ClientList = ({ onEditClient }) => {
                             <Database className="h-3.5 w-3.5" />
                           </button>
                           <button
+                            onClick={async () => {
+                              if (confirm(`PERMANENTLY DELETE SQL Server database "${client.dbName}" for "${client.name}"? All tenant payroll data will be lost!`)) {
+                                try {
+                                  const res = await deleteClientDatabase(client.id);
+                                  alert(res?.message || `Database "${client.dbName}" deleted successfully.`);
+                                } catch (e) {
+                                  // Handled in context
+                                }
+                              }
+                            }}
+                            title="Delete Client Database"
+                            className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-orange-50 hover:text-orange-700 hover:border-orange-300"
+                          >
+                            <ServerOff className="h-3.5 w-3.5" />
+                          </button>
+                          <button
                             onClick={() => onEditClient(client)}
                             title="Edit Client"
                             className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900"
@@ -362,7 +380,7 @@ export const ClientList = ({ onEditClient }) => {
                             onClick={async () => {
                               if (confirm(`Are you sure you want to deactivate "${client.name}"?`)) {
                                 try {
-                                  const res = await deleteClient(client.id);
+                                  const res = await deactivateClient(client.id);
                                   alert(res?.message || `"${client.name}" deactivated successfully.`);
                                 } catch (e) {
                                   // Handled in context
@@ -370,6 +388,22 @@ export const ClientList = ({ onEditClient }) => {
                               }
                             }}
                             title="Deactivate Client"
+                            className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-500 hover:bg-amber-50 hover:text-amber-700 hover:border-amber-300"
+                          >
+                            <PowerOff className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            onClick={async () => {
+                              if (confirm(`PERMANENTLY DELETE client "${client.name}" from Super Admin? (Note: Use Delete Database button if you also want to drop "${client.dbName}".)`)) {
+                                try {
+                                  const res = await deleteClient(client.id);
+                                  alert(res?.message || `"${client.name}" deleted successfully.`);
+                                } catch (e) {
+                                  // Handled in context
+                                }
+                              }
+                            }}
+                            title="Delete Client"
                             className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-400 hover:bg-red-50 hover:text-red-600 hover:border-red-200"
                           >
                             <Trash2 className="h-3.5 w-3.5" />

@@ -190,6 +190,24 @@ export const TenantProvider = ({ children }) => {
     }
   };
 
+  // Delete Client Database using GetList_Master (DeleteClientDatabase)
+  const deleteClientDatabase = async (clientId) => {
+    setIsLoading(true);
+    try {
+      const res = await superAdminApi.deleteClientDatabase(clientId);
+      const row = res?.data?.dataList?.[0] || res?.dataList?.[0] || {};
+      const msg = row.Msg || row.Message || 'Client database deleted successfully.';
+      await fetchClients();
+      return { success: true, message: msg };
+    } catch (err) {
+      console.error("Delete client database error:", err);
+      alert("Failed to delete client database: " + (err.message || err));
+      throw err;
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   // Update Client
   const updateClient = async (id, formData) => {
     setIsLoading(true);
@@ -206,18 +224,36 @@ export const TenantProvider = ({ children }) => {
     }
   };
 
-  // Delete / Deactivate Client using GetList_Master (DeactivateClient)
-  const deleteClient = async (id) => {
+  // Deactivate Client using GetList_Master (DeactivateClient)
+  const deactivateClient = async (id) => {
     setIsLoading(true);
     try {
       const res = await superAdminApi.deactivateClient(id);
       const row = res?.data?.dataList?.[0] || res?.dataList?.[0] || {};
-      const msg = row.Msg || 'Client deactivated successfully.';
+      const msg = row.Msg || row.Message || 'Client deactivated successfully.';
       await fetchClients();
       return { success: true, message: msg };
     } catch (err) {
       console.error("Deactivate client error:", err);
       alert("Deactivate error: " + err.message);
+      throw err;
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  // Permanently Delete Client using GetList_Master (DeleteClient)
+  const deleteClient = async (id) => {
+    setIsLoading(true);
+    try {
+      const res = await superAdminApi.deleteClient(id);
+      const row = res?.data?.dataList?.[0] || res?.dataList?.[0] || {};
+      const msg = row.Msg || row.Message || 'Client deleted successfully.';
+      await fetchClients();
+      return { success: true, message: msg };
+    } catch (err) {
+      console.error("Delete client error:", err);
+      alert("Delete error: " + err.message);
       throw err;
     } finally {
       setIsLoading(false);
@@ -355,11 +391,13 @@ export const TenantProvider = ({ children }) => {
       fetchClients,
       addClient,
       updateClient,
+      deactivateClient,
       deleteClient,
       toggleModule,
       toggleLoginPermission,
       renewClient,
       createClientDatabase,
+      deleteClientDatabase,
       stats,
       getStoredApiBase,
       setApiBase

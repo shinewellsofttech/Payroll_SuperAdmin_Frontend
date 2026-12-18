@@ -22,7 +22,7 @@ const getApiBase = () => {
     return '';
   }
 
-  return 'https://payrolladminsite.shinewellsofttech.co.in';
+  return 'https://apipayrolladmin.shinewellsofttech.co.in';
 };
 
 export const setApiBase = (url) => {
@@ -190,9 +190,16 @@ export const superAdminApi = {
     });
   },
 
-  // 5. Deactivate / Delete Client (Calls GetList_Master with ListFor=DeactivateClient)
+  // 5. Deactivate Client (Calls GetList_Master with ListFor=DeactivateClient)
   deactivateClient: async (id) => {
     return await request(`/api/V1/Masters/1/token/DeactivateClient/Id/${id}`, {
+      method: 'GET',
+    });
+  },
+
+  // 5b. Delete Client (Calls GetList_Master with ListFor=DeleteClient)
+  deleteClient: async (id) => {
+    return await request(`/api/V1/Masters/1/token/DeleteClient/Id/${id}`, {
       method: 'GET',
     });
   },
@@ -232,6 +239,13 @@ export const superAdminApi = {
   // 9. Create Client Database (Calls existing GetList_Master endpoint with ListFor=CreateClientDatabase)
   createClientDatabase: async (clientId) => {
     return await request(`/api/V1/Masters/1/token/CreateClientDatabase/Id/${clientId}`, {
+      method: 'GET',
+    });
+  },
+
+  // 10. Delete Client Database (Calls GetList_Master endpoint with ListFor=DeleteClientDatabase)
+  deleteClientDatabase: async (clientId) => {
+    return await request(`/api/V1/Masters/1/token/DeleteClientDatabase/Id/${clientId}`, {
       method: 'GET',
     });
   },
